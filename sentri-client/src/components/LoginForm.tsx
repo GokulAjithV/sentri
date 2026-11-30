@@ -18,7 +18,8 @@ export function LoginForm( { onLogin }: { onLogin: (token: string) => void }) {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ password })
             });
-            if (!res.ok) throw new Error("Incorrect Password.");
+            if (res.status === 401) throw new Error('Incorrect Password')
+            if (!res.ok) throw new Error(`Login failed (${res.status})`);
             const data = await res.json();
             onLogin(data.access_token);
         } catch (err: any) {
