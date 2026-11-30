@@ -36,22 +36,43 @@ export function ExploreWindow() {
   const [serviceName, setServiceName] = useState('');
   const [availableRepos, setAvailableRepos] = useState<string[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const [token, setToken] = useState<String | null>(() => readStoredToken());
+  const [token, setToken] = useState<string | null>(() => readStoredToken());
 
   const login = (newToken: string) => {
     storeToken(newToken);
     setToken(newToken);
   }
 
+  const logout = useCallback(() => {
+    storeToken(null);
+    setToken(null);
+    setMessages([]);
+    setAvailableRepos([]);
+    setServiceName('');
+  }, []);
+
+
+  const authFetch = useCallback(async (path: string, init: RequestInit = {}) => {
+    const res = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers: { ...(init.headers || {}), Authorization: `Bearer ${token}` }, 
+    });
+    if (res.status === 401 || res.status === 403) {
+      logout();
+      throw new Error('Session expired. Please sign in again.');
+    }
+    return res
+  }, [token, logout]);
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
   useEffect(() => {
+    if (!token) return;
     const fetchRepos = async () => {
       try {
-        const apiUrl = import.meta.env.SENTRI_CORE_API_URL || 'http://localhost:8001';
-        const res = await fetch(`${apiUrl}/api/config/repos`);
+        const res = await authFetch('/api/config/repos');
         if (res.ok) {
           const data = await res.json();
           if (data.repos && data.repos.length > 0) {
@@ -64,10 +85,10 @@ export function ExploreWindow() {
       }
     };
     fetchRepos();
-  }, []);
+  }, [token, authFetch]);
 
   const sendMessage = async (messageText: string) => {
-    if (!messageText.trim()) return;
+    if (!messageText.trim() || !serviceName) return;
 
     const userMessage: Message = { id: Date.now().toString(), role: 'user', content: messageText };
     setMessages(prev => [...prev, userMessage]);
@@ -78,8 +99,7 @@ export function ExploreWindow() {
     setMessages(prev => [...prev, { id: assistantId, role: 'assistant', content: '' }]);
 
     try {
-      const apiUrl = import.meta.env.SENTRI_CORE_API_URL || 'http://localhost:8001';
-      const response = await fetch(`${apiUrl}/api/chat/explore`, {
+      const response = await authFetch(`/api/chat/explore`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -147,6 +167,8 @@ export function ExploreWindow() {
     }
   };
 
+  if (!token) return <LoginForm onLogin={login} />
+
   return (
     <div className="chat-container">
       <div className="chat-header">
@@ -170,6 +192,9 @@ export function ExploreWindow() {
                 <option value="loading">Loading repos...</option>
               )}
             </select>
+            <button onClick={logout} className="service-dropdown" style={{marginLeft: 8 }}>
+              Sign out
+            </button>
           </div>
         </div>
       </div>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, Loader2, Send, Loader } from 'lucide-react';
+import { Lock, Loader2, Send } from 'lucide-react';
 import { API_URL } from '../config';
 import './ChatWindow.css';
 
