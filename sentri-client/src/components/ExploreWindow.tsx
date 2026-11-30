@@ -1,6 +1,27 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Send, Search, Loader2 } from 'lucide-react';
+import { API_URL } from '../config';
+import { LoginForm } from './LoginForm';
 import './ChatWindow.css';
+
+const TOKEN_KEY = 'sentri_explore_token';
+
+function readStoredToken(): string | null {
+  try { 
+    return sessionStorage.getItem(TOKEN_KEY); 
+  } catch {
+    return null;
+  }
+}
+
+function storeToken(token: string | null) {
+  try {
+    if (token) sessionStorage.setItem(TOKEN_KEY, token)
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // fallback to keeping it in memory only 
+  }
+}
 
 interface Message {
   id: string;
@@ -15,6 +36,12 @@ export function ExploreWindow() {
   const [serviceName, setServiceName] = useState('');
   const [availableRepos, setAvailableRepos] = useState<string[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [token, setToken] = useState<String | null>(() => readStoredToken());
+
+  const login = (newToken: string) => {
+    storeToken(newToken);
+    setToken(newToken);
+  }
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
