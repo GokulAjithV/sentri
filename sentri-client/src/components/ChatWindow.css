@@ -64,7 +64,8 @@
   transition: all 0.2s;
 }
 
-.service-dropdown:hover, .service-dropdown:focus {
+.service-dropdown:hover,
+.service-dropdown:focus {
   border-color: var(--primary);
 }
 
@@ -189,9 +190,17 @@
 }
 
 @keyframes pulse {
-  0% { opacity: 0.3; }
-  50% { opacity: 1; }
-  100% { opacity: 0.3; }
+  0% {
+    opacity: 0.3;
+  }
+
+  50% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0.3;
+  }
 }
 
 /* RCA Card */
@@ -327,7 +336,9 @@
 }
 
 @keyframes spin {
-  100% { transform: rotate(360deg); }
+  100% {
+    transform: rotate(360deg);
+  }
 }
 
 /* Error Screen */
@@ -352,4 +363,40 @@
 .error-title {
   margin: 0 0 1rem 0;
   color: var(--text-main);
+}
+
+
+/* Login form */
+.password-box {
+  display: flex;
+  align-items: center;
+  border: 1px solid white;
+  border-radius: 0.75rem;
+}
+
+.password-box:focus-within {
+  box-shadow: 0 0 0 2px var(--primary-faint);
+}
+
+.password-box .chat-input {
+  min-width: 0;
+}
+
+/* Hide Edge's built-in eye icon, so there aren't two */
+.password-box input::-ms-reveal {
+  display: none;
+}
+
+.password-toggle {
+  display: flex;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  padding: 0 0.75rem;
+  cursor: pointer;
+}
+
+.password-toggle:hover:not(:disabled),
+.password-toggle:focus-visible {
+  color: white;
 }
