@@ -1,4 +1,5 @@
 pyrightconfig.json
 .vscode
 sentri-production-review.md
+production-review.md
 docker-compose.prod.yml
