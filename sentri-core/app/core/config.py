@@ -1,10 +1,28 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
+from pathlib import Path
+from pydantic import SecretStr, model_validator
+
+
+# Kept module-level, not class attributes: a bare class attribute on a
+# BaseSettings becomes a settings field unless annotated ClassVar.
+
+_KAFKA_SECURITY_PROTOCOLS = {"PLAINTEXT", "SSL", "SASL_PLAINTEXT", "SASL_SSL"}
+_KAFKA_SASL_MECHANISMS = {"PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"}
 
 class Settings(BaseSettings):
     # Kafka
     KAFKA_BOOTSTRAP_SERVERS: str
     KAFKA_TOPIC: str
+
+    # Kafka client security
+    # Defaults are the local docker-compose case: no encyption, no login.
+    KAFKA_SECURITY_PROTOCOL: str = "PLAINTEXT"
+    KAFKA_SASL_MECHANISM:  Optional[str] = None
+
+    KAFKA_SASL_USERNAME: Optional[str] = None
+    KAFKA_SASL_PASSWORD: Optional[SecretStr] = None
+    KAFKA_SASL_CAFILE: Optional[str] = None # provider ca.pem; omit to use the system trust store
     
     # OpenSearch
     OPENSEARCH_ENDPOINT: Optional[str] = None
@@ -41,5 +59,26 @@ class Settings(BaseSettings):
     CHAT_UI_BASE_URL: str
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+
+    @model_validator(mode="after")
+    def _validate_kafka_security(self) -> "Settings":
+        """
+        Reject an unusable kafka security config at import time
+
+        This runs when Settings() is constructed at the bottom of this module,
+        so a bad config kills the process before the consumer's reconnect loop
+        can hide it behind a generic 'retrying in 5 seconds' warning.
+        """
+
+        protocol = (self.KAFKA_SECURITY_PROTOCOL or "PLAINTEXT").strip().upper()
+        if protocol not in _KAFKA_SECURITY_PROTOCOLS:
+            raise ValueError(
+                f"KAFKA_SECURITY_PROTOCOL={self.KAFKA_SECURITY_PROTOCOL!r} is not valid."
+                f"Use one of: {', '.join(sorted(_KAFKA_SECURITY_PROTOCOLS))}."
+            )
+        self.KAFKA_SECURITY_PROTOCOL = protocol
+
+        uses_sasl = protocol.startswith("SASL_") # SASL_PLAINTEXT, SASL_SSL
+        uses_tls = protocol.endswith("SSL") # SSL, SASL_SSL
 
 settings = Settings()
