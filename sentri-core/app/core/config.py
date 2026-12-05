@@ -1,3 +1,4 @@
+from multiprocessing.sharedctypes import Value
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
 from pathlib import Path
@@ -80,5 +81,20 @@ class Settings(BaseSettings):
 
         uses_sasl = protocol.startswith("SASL_") # SASL_PLAINTEXT, SASL_SSL
         uses_tls = protocol.endswith("SSL") # SSL, SASL_SSL
+
+        if uses_sasl:
+            mechanism = (self.KAFKA_SASL_MECHANISM or "").strip().upper()
+            if not mechanism:
+                raise ValueError(
+                    f"KAFKA_SECURITY_PROTOCOL={protocol} requires KAFKA_SASL_MECHANISM. "
+                    f"Use one of {", ".join(sorted(_KAFKA_SASL_MECHANISMS))}"
+                    "(Aiven's free kafka tier uses SCRAM-SHA-256)."
+                )
+            if mechanism not in _KAFKA_SASL_MECHANISMS:
+                raise ValueError(
+                    f"KAFKA_SASL_MECHANISM={self.KAFKA_SASL_MECHANISM!r} is not supported. "
+                    f"Use one of: {', '.join(sorted(_KAFKA_SASL_MECHANISMS))}."
+                )
+            self.KAFKA_SASL_MECHANISM = mechanism
 
 settings = Settings()
