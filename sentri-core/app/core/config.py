@@ -97,4 +97,44 @@ class Settings(BaseSettings):
                 )
             self.KAFKA_SASL_MECHANISM = mechanism
 
+            missing = [
+                name
+                for name, value in (
+                    ("KAFKA_SASL_USERNAME", self.KAFKA_SASL_USERNAME),
+                    ("KAFKA_SASL_PASSWORD", self.KAFKA_SASL_PASSWORD),
+                )
+                if not value
+            ]
+            if missing:
+                raise ValueError(
+                    f"KAFKA_SECURITY_PROTOCOL={protocol} requires {' and'.join(missing)}. "
+                    "Take the credentials from the kafka provider's service page."
+                )
+        elif self.KAFKA_SASL_USERNAME or self.KAFKA_SASL_PASSWORD:
+            raise ValueError(
+                f"KAFKA_SASL_USERNAME/KAFKA_SASL_PASSWORD are set but "
+                f"KAFKA_SECURITY_PROTOCOL={protocol} does not use SASL, so they would be "
+                "ignored and the connection would be unauthenticated. "
+                "Set KAFKA_SECURITY_PROTOCOL=SASL_SSL or unset the credentials."
+            )
+
+        if self.KAFKA_SASL_CAFILE:
+            if not uses_tls:
+                raise ValueError(
+                    f"KAFKA_SSL_CAFILE is set but KAFKA_SECURITY_PROTOCOL={protocol} "
+                    "is not encrypted, so the CA would be ignored. "
+                    "Set KAFKA_SECURITY_PROTOCOL=SASL_SSL (or SSL) or unset KAFKA_SSL_CAFILE."
+                )
+            ca_path = Path(self.KAFKA_SASL_CAFILE).expanduser()
+            if not ca_path.is_file():
+                raise ValueError(
+                    f"KAFKA_SSL_CAFILE={self.KAFKA_SASL_CAFILE!r} does not exist. "
+                    "Inside Docker this must be the path the ca.pem is mounted at "
+                    "(see docker-compose.yml), not the path on the host"
+                )
+            self.KAFKA_SASL_CAFILE = str(ca_path)
+
+        return self
+
+
 settings = Settings()
