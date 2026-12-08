@@ -1,10 +1,21 @@
 import asyncio
 import json
 import logging
-from typing import Optional
+import ssl
+from typing import Optional, Any, Dict
+
 from aiokafka import AIOKafkaConsumer
+from aiokafka.errors import (
+    AuthenticationFailedError,
+    AuthenticationMethodNotSupported,
+    IllegalSaslStateError,
+    SaslAuthenticationFailed,
+    UnsupportedSaslMechanismError,
+)
+
 from app.core.config import settings
 from app.engine.triage import process_log_event
+from app.core.kafka_security import kafka_security_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -12,6 +23,17 @@ logger = logging.getLogger(__name__)
 _consume_task: Optional[asyncio.Task] = None
 _consumer: Optional[AIOKafkaConsumer] = None
 _is_shutting_down: bool = False
+
+# retrying these forever is pointless: no broker will start accepting a wrong 
+# password or an untrusted certificate on attempt 400.
+_FATAL_CONNECT_ERRORS = (
+    AuthenticationFailedError,
+    AuthenticationMethodNotSupported,
+    SaslAuthenticationFailed,
+    UnsupportedSaslMechanismError,
+    IllegalSaslStateError,
+    ssl.SSLError,
+)
 
 async def start_consumer():
     global _consume_task
