@@ -34,8 +34,11 @@ async def lifespan(app: FastAPI):
         logger.warning("[CONFIG] GITHUB_TOKEN is missing. Code context retrieval will fail.")
     if not settings.SLACK_WEBHOOK_URL:
         logger.warning("[CONFIG] SLACK_WEBHOOK_URL is missing. Alerts will only be logged to the console (Slack Simulation).")
-        
-    asyncio.create_task(start_consumer())
+
+    # Awaited, not fire-and-forget: start_consumer() returns as soon as it has
+    # spawned the reconnect task, but a bad Kafka security config raises here
+    # and fails startup instead of vanishing into an orphaned task.
+    await start_consumer()
     asyncio.create_task(initialize_codebase_if_empty())
     
     yield

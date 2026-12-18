@@ -1,10 +1,21 @@
 import asyncio
 import json
 import logging
-from typing import Optional
+import ssl
+from typing import Optional, Any, Dict
+
 from aiokafka import AIOKafkaConsumer
+from aiokafka.errors import (
+    AuthenticationFailedError,
+    AuthenticationMethodNotSupported,
+    IllegalSaslStateError,
+    SaslAuthenticationFailed,
+    UnsupportedSaslMechanismError,
+)
+
 from app.core.config import settings
 from app.engine.triage import process_log_event
+from app.core.kafka_security import kafka_security_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -13,12 +24,31 @@ _consume_task: Optional[asyncio.Task] = None
 _consumer: Optional[AIOKafkaConsumer] = None
 _is_shutting_down: bool = False
 
+
+# retrying these forever is pointless: no broker will start accepting a wrong 
+# password or an untrusted certificate on attempt 400.
+_FATAL_CONNECT_ERRORS = (
+    AuthenticationFailedError,
+    AuthenticationMethodNotSupported,
+    SaslAuthenticationFailed,
+    UnsupportedSaslMechanismError,
+    IllegalSaslStateError,
+    ssl.SSLError,
+)
+
 async def start_consumer():
     global _consume_task
-    logger.info(f"Connecting to Kafka brokers: {settings.KAFKA_BOOTSTRAP_SERVERS}")
-    _consume_task = asyncio.create_task(run_consumer_with_reconnect())
+    # Built here, not inside the loop: a misconfiguration must raise once, at
+    # startup, instead of being swallowed by the reconnect handler below.
+    security = kafka_security_kwargs()
+    logger.info(
+        "Connecting to Kafka brokers: %s (security_protocol=%s)",
+        settings.KAFKA_BOOTSTRAP_SERVERS,
+        settings.KAFKA_SECURITY_PROTOCOL,
+    )
+    _consume_task = asyncio.create_task(run_consumer_with_reconnect(security))
 
-async def run_consumer_with_reconnect():
+async def run_consumer_with_reconnect(security: Dict[str, Any]):
     global _consumer, _is_shutting_down
     while not _is_shutting_down:
         try:
@@ -26,10 +56,27 @@ async def run_consumer_with_reconnect():
                 settings.KAFKA_TOPIC,
                 bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS,
                 group_id="sentri-triage-group",
-                auto_offset_reset="latest" # Or "earliest" for testing
+                auto_offset_reset="latest", # Or "earliest" for testing
+                **security
             )
-            await _consumer.start()
-            logger.info("Successfully connected to Kafka.")
+
+            try:
+                await _consumer.start()
+                logger.info("Successfully connected to Kafka.")
+            except _FATAL_CONNECT_ERRORS as e:
+                logger.critical(
+                    "Kafka refused the connection for an authentication/TLS reason: %s: %s. "
+                    "Retrying will not help. Check KAFKA_SECURITY_PROTOCOL (%s), "
+                    "KAFKA_SASL_MECHANISM (%s), KAFKA_SASL_USERNAME/PASSWORD and "
+                    "KAFKA_SSL_CAFILE (%s). Log ingestion is stopped.",
+                    type(e).__name__,
+                    e,
+                    settings.KAFKA_SECURITY_PROTOCOL,
+                    settings.KAFKA_SASL_MECHANISM,
+                    settings.KAFKA_SASL_CAFILE or "<system trust store>",
+                )
+                await _stop_quietly(_consumer)
+                return
             
             await consume_loop()
             
@@ -39,12 +86,16 @@ async def run_consumer_with_reconnect():
         except Exception as e:
             if not _is_shutting_down:
                 logger.warning(f"Kafka connection/consumption error: {e}. Retrying in 5 seconds...")
-                if _consumer:
-                    try:
-                        await _consumer.stop()
-                    except Exception:
-                        pass
+                await _stop_quietly(_consumer)
                 await asyncio.sleep(5)
+
+async def _stop_quietly(consumer: Optional[AIOKafkaConsumer]) -> None:
+    if consumer is None:
+        return
+    try:
+        await consumer.stop()
+    except Exception:
+        pass
 
 async def consume_loop():
     logger.info("Starting Triage Engine consume loop...")
